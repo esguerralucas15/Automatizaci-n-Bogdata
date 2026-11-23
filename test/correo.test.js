@@ -60,3 +60,13 @@ test("valorLegible usa la definición del campo", () => {
   assert.equal(valorLegible(ACCIONES.REGISTRAR_LOTE.campos.documentosContables, ["300000687", "300000688"]), "300000687, 300000688");
   assert.equal(valorLegible(undefined, ""), "—");
 });
+
+test("firma del lote por el ordenador: aviso solo al administrador y revisor, no a toda la administración", async () => {
+  const { destinatariosDe } = await import("../services/flujo.js");
+  const claves = destinatariosDe("FIRMAR_LOTE_ORDENADOR", "LOTE_FIRMADO_PRESUPUESTO");
+  const r = resolverDestinatarios(claves, tramite, { admins: ["farid@p.gov.co", "manuel@p.gov.co"], adminRevisores: ["manuel@p.gov.co"], autor: "paula@p.gov.co" });
+  assert.deepEqual(r.para, ["andrea@p.gov.co", "manuel@p.gov.co"]);
+  // Sin nadie con ese rol, no se pierde el aviso: va a la administración
+  const sinRol = resolverDestinatarios(claves, tramite, { admins: ["farid@p.gov.co"], adminRevisores: [] });
+  assert.deepEqual(sinRol.para, ["andrea@p.gov.co", "farid@p.gov.co"]);
+});

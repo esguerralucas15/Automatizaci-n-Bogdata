@@ -40,6 +40,8 @@ const avisoDeRechazo = (estado) => (ESTADOS[estado].responsable === "ordenador" 
 // Tipos de campo: texto, numeroWF, dinero, entero, correo, booleano, lista, opcion
 // "notificar": claves que el servicio de correo convierte en direcciones:
 //   director | ordenador | revisor (quien creó el trámite) | admin
+//   adminRevisor: solo quienes tienen el rol "Administrador(a) y revisor(a)" (Manuel);
+//   si no hay nadie con ese rol, el aviso va a la administración
 //   apoyoOrdenador: la persona que apoya al subsecretario a firmar (hoja "Solo copia" con su
 //   subsecretaría); si la subsecretaría no tiene persona de apoyo, el aviso va al subsecretario
 // Además, cada acción lleva en copia a quien la hoja "Solo copia" indique (services/copias.js).
@@ -95,7 +97,7 @@ export const ACCIONES = {
     desde: ["LOTE_FIRMADO_PRESUPUESTO"],
     a: "LOTE_FIRMADO",
     campos: {},
-    notificar: ["revisor", "admin"],
+    notificar: ["revisor", "adminRevisor"],
   },
   REGISTRAR_LIBERACION: {
     etiqueta: "Confirmar liberación para pago",

@@ -174,7 +174,7 @@ export async function registrarAccion({ tramiteId = null, accion, usuario, datos
 
       // Correo en cola (outbox)
       const [admins, conf, personas] = await Promise.all([
-        Usuario.find({ rol: { $in: rolesCon("admin") }, activo: true }, { _id: 1 }).session(session).lean(),
+        Usuario.find({ rol: { $in: rolesCon("admin") }, activo: true }, { _id: 1, rol: 1 }).session(session).lean(),
         Configuracion.actual(),
         Usuario.find({ _id: { $in: [actualizado.director, actualizado.ordenador, actualizado.revisor] } }, { nombre: 1, subsecretaria: 1 }).session(session).lean(),
       ]);
@@ -182,6 +182,7 @@ export async function registrarAccion({ tramiteId = null, accion, usuario, datos
       const subsecretaria = actualizado.subsecretaria || personas.find((x) => x._id === actualizado.ordenador)?.subsecretaria || "";
       let { para, cc } = resolverDestinatarios(r.notificar, actualizado, {
         admins: admins.map((a) => a._id),
+        adminRevisores: admins.filter((a) => a.rol === "admin_revisor").map((a) => a._id),
         copias: copiasPara(accion, conf.destinatariosCopia, { subsecretaria }),
         apoyos: apoyosDeSubsecretaria(accion, conf.destinatariosCopia, { subsecretaria }),
         autor: usuario.correo,
