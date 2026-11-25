@@ -66,9 +66,9 @@ test("la hoja Solo copia lee la columna Subsecretaría", () => {
   assert.equal(copias[0].subsecretaria, "Subsecretaria de Gestión Institucional");
 });
 
-test("nivel 1: el aviso va solo a la persona de apoyo; sin persona de apoyo, al subsecretario", async () => {
+test("nivel 1: el aviso va al ordenador Y a su persona de apoyo", async () => {
   const { resolverDestinatarios } = await import("../services/destinatarios.js");
-  const { apoyosDeSubsecretaria } = await import("../services/copias.js");
+  const { apoyosDelOrdenador } = await import("../services/copias.js");
   const { destinatariosDe } = await import("../services/flujo.js");
   const copias = [
     { correo: "jguerreroc@sed.gov.co", recibe: "aprobación del WF y lote nivel 1, reinicios y anulaciones", subsecretaria: "Subsecretaria de Gestión Institucional" },
@@ -76,14 +76,18 @@ test("nivel 1: el aviso va solo a la persona de apoyo; sin persona de apoyo, al 
   ];
   const tramite = { director: "carmona@sed.gov.co", ordenador: "ana.rosales@sed.gov.co", revisor: "rev@sed.gov.co" };
   const claves = destinatariosDe("APROBAR_WF_PRESUPUESTO", "WF_CARGADO");
-  assert.deepEqual(claves, ["apoyoOrdenador"]);
+  assert.deepEqual(claves, ["ordenador"]); // el revisor recibe un correo aparte (registrarAccion)
 
-  const apoyos = apoyosDeSubsecretaria("APROBAR_WF_PRESUPUESTO", copias, { subsecretaria: "Gestión Institucional" });
+  const apoyos = apoyosDelOrdenador(copias, { subsecretaria: "Gestión Institucional" });
   const r = resolverDestinatarios(claves, tramite, { apoyos, copias: copiasPara("APROBAR_WF_PRESUPUESTO", copias, { subsecretaria: "Gestión Institucional" }), autor: "carmona@sed.gov.co" });
-  assert.deepEqual(r, { para: ["jguerreroc@sed.gov.co"], cc: [] }); // no le llega al subsecretario
+  assert.deepEqual(r, { para: ["ana.rosales@sed.gov.co", "jguerreroc@sed.gov.co"], cc: [] });
 
-  const sinApoyo = resolverDestinatarios(claves, tramite, { apoyos: apoyosDeSubsecretaria("APROBAR_WF_PRESUPUESTO", copias, { subsecretaria: "Calidad y Pertinencia" }) });
+  const sinApoyo = resolverDestinatarios(claves, tramite, { apoyos: apoyosDelOrdenador(copias, { subsecretaria: "Calidad y Pertinencia" }) });
   assert.deepEqual(sinApoyo.para, ["ana.rosales@sed.gov.co"]);
+
+  // Todo correo al ordenador le llega también a su apoyo, aunque la hoja no mencione esa etapa
+  const reasignacion = resolverDestinatarios(["ordenador"], tramite, { apoyos });
+  assert.deepEqual(reasignacion.para, ["ana.rosales@sed.gov.co", "jguerreroc@sed.gov.co"]);
 
   // Las personas de apoyo ya no reciben rechazos, pero sí reinicios y anulaciones
   assert.deepEqual(copiasPara("RECHAZAR", copias, { subsecretaria: "Gestión Institucional" }), []);

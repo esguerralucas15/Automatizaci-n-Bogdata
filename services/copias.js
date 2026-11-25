@@ -2,7 +2,7 @@
 // (columna "Qué correos debe recibir"). Se interpreta el texto escrito por el área:
 //   "Registro de WF y Lote"               -> cuando el revisor registra el WF o el lote (y el reinicio con nuevo WF)
 //   "Aprobación del WF y lote nivel 1"    -> cuando el responsable de presupuesto registra su firma
-//   "Aprobación del WF y lote nivel 2"    -> cuando el ordenador del gasto registra su firma
+//   "Aprobación del WF y lote nivel 2"    -> cuando se registra la firma del ordenador del gasto
 //   "Liberación" / "Rechazo" / "Reinicio" / "Anulación" / "Todos"
 // Si menciona solo "WF" o solo "lote", se limita a esa parte del trámite.
 //
@@ -56,8 +56,18 @@ export function accionesDeCopia(texto) {
 // "Subsecretaría de Gestión Institucional" = "gestion institucional" (sin tildes, mayúsculas ni prefijo)
 export const claveSubsecretaria = (t) => normal(t).replace(/^(la )?subsecretaria( de| del)?\s*/, "").trim();
 
+// Personas de apoyo del ordenador del gasto: las de la hoja "Solo copia" con la subsecretaría
+// del trámite. Reciben TODO correo que le llegue al ordenador (además de él).
+export function apoyosDelOrdenador(destinatariosCopia = [], { subsecretaria = "" } = {}) {
+  const delTramite = claveSubsecretaria(subsecretaria);
+  if (!delTramite) return [];
+  return destinatariosCopia
+    .filter((c) => c.subsecretaria && claveSubsecretaria(c.subsecretaria) === delTramite)
+    .map((c) => c.correo);
+}
+
 // Personas de apoyo de la subsecretaría del trámite para esta acción (solo las que tienen
-// subsecretaría en la hoja "Solo copia"). Reciben el aviso de nivel 1 EN LUGAR del subsecretario.
+// subsecretaría en la hoja "Solo copia" y esa acción en lo que reciben).
 export function apoyosDeSubsecretaria(accion, destinatariosCopia = [], { subsecretaria = "" } = {}) {
   const delTramite = claveSubsecretaria(subsecretaria);
   if (!delTramite) return [];

@@ -6,7 +6,9 @@ const { Schema, model } = mongoose;
 
 const notificacionSchema = new Schema(
   {
-    evento: { type: Schema.Types.ObjectId, ref: "Evento", required: true },
+    // Sin evento: recordatorios (no son un paso del trámite)
+    evento: { type: Schema.Types.ObjectId, ref: "Evento", default: null },
+    tipo: { type: String, enum: ["paso", "recordatorio"], default: "paso" },
     tramite: { type: String, default: null },
     para: { type: [String], required: true },
     cc: { type: [String], default: [] },

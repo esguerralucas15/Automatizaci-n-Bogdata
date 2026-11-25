@@ -8,20 +8,27 @@ import { rolesCon } from "../models/roles.js";
 import Notificacion from "../models/Notificacion.js";
 import Contador from "../models/Contador.js";
 import Configuracion from "../models/Configuracion.js";
-import { aplicarAccion, ErrorFlujo } from "./flujo.js";
+import { ACCIONES, ESTADOS, aplicarAccion, ErrorFlujo } from "./flujo.js";
 import { insertarEvento } from "./bitacora.js";
 import { resolverDestinatarios } from "./destinatarios.js";
-import { copiasPara, apoyosDeSubsecretaria } from "./copias.js";
+import { copiasPara, apoyosDelOrdenador } from "./copias.js";
+import { RECORDATORIO } from "../config/config.js";
 import { armarCorreo } from "./correo/plantillas.js";
 import { ahora, aFechaHora, partesBogota, fechaLegible, horaLegible } from "./tiempo.js";
 
 const FINALES = ["LIBERADO", "ANULADO"];
 
 // "2026-10-25T09:30" (campo datetime-local, hora de Bogotá) -> Date
-// Opcional. No puede ser futura ni anterior al último paso del trámite.
-export function validarHoraDeclarada(texto, { instante, desde = null }) {
+// Opcional, salvo cuando el revisor registra la firma de otra persona (requerida).
+// No puede ser futura ni anterior al último paso del trámite.
+export function validarHoraDeclarada(texto, { instante, desde = null, requerida = false }) {
   const t = String(texto ?? "").trim();
-  if (!t) return null;
+  if (!t) {
+    if (requerida) {
+      throw new ErrorFlujo("Revisa los datos marcados", { horaDeclaradaBogdata: "Escribe la fecha y hora de la firma que aparece en BOGDATA" });
+    }
+    return null;
+  }
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(t);
   if (!m) throw new ErrorFlujo("Revisa los datos marcados", { horaDeclaradaBogdata: "Fecha y hora no válidas" });
   const fecha = aFechaHora(m[1], m[2]);
@@ -103,7 +110,10 @@ export async function registrarAccion({ tramiteId = null, accion, usuario, datos
 
       const r = aplicarAccion({ tramite, accion, usuario, datos });
       const instante = ahora();
-      const hora = validarHoraDeclarada(horaDeclarada, { instante, desde: tramite?.ultimoEventoEn });
+      const porOtro = ACCIONES[accion].registraPorOtro;
+      const hora = validarHoraDeclarada(horaDeclarada, { instante, desde: tramite?.ultimoEventoEn, requerida: Boolean(porOtro) });
+      // Queda en la bitácora quién firmó en BOGDATA (el revisor solo lo registra)
+      if (porOtro) r.datos.firmadoPor = tramite[porOtro];
 
       let id = tramite?._id;
       let subsecretariaNueva = "";
@@ -166,7 +176,7 @@ export async function registrarAccion({ tramiteId = null, accion, usuario, datos
         // Condicional: si otra persona registró este paso un instante antes, no coincide el estado
         actualizado = await Tramite.findOneAndUpdate(
           { _id: tramite._id, estado: r.estadoAnterior },
-          { $set: { estado: r.estadoNuevo, ultimoEventoEn: evento.registradoEn, ...cambiosDelTramite(accion, r.datos, tramite) } },
+          { $set: { estado: r.estadoNuevo, ultimoEventoEn: evento.registradoEn, recordatorioEn: null, ...cambiosDelTramite(accion, r.datos, tramite) } },
           { new: true, session }
         ).lean();
         if (!actualizado) throw new ErrorFlujo("Este paso ya fue registrado por otra persona. Actualiza la página.");
@@ -184,7 +194,7 @@ export async function registrarAccion({ tramiteId = null, accion, usuario, datos
         admins: admins.map((a) => a._id),
         adminRevisores: admins.filter((a) => a.rol === "admin_revisor").map((a) => a._id),
         copias: copiasPara(accion, conf.destinatariosCopia, { subsecretaria }),
-        apoyos: apoyosDeSubsecretaria(accion, conf.destinatariosCopia, { subsecretaria }),
+        apoyos: apoyosDelOrdenador(conf.destinatariosCopia, { subsecretaria }),
         autor: usuario.correo,
       });
       // Las personas desactivadas no reciben correos (p. ej. un revisor que ya no está)
@@ -193,13 +203,26 @@ export async function registrarAccion({ tramiteId = null, accion, usuario, datos
       );
       para = para.filter((c) => !inactivos.has(c));
       cc = cc.filter((c) => !inactivos.has(c));
+      const nombres = Object.fromEntries(personas.map((p) => [p._id, p.nombre]));
       if (para.length || cc.length) {
-        const nombres = Object.fromEntries(personas.map((p) => [p._id, p.nombre]));
         const { asunto, cuerpoHtml } = armarCorreo({ tramite: actualizado, evento, horaTexto: horaTexto(evento.registradoEn), nombres });
         await Notificacion.create(
           [{ evento: evento._id, tramite: id, para: para.length ? para : cc, cc: para.length ? cc : [], asunto, cuerpoHtml }],
           { session }
         );
+      }
+
+      // Pasa a esperar la firma del ordenador en BOGDATA: correo aparte al revisor del trámite,
+      // que es quien debe registrarla (con su propio texto, no el del ordenador)
+      if (ESTADOS[r.estadoNuevo]?.esperaA === "ordenador") {
+        const revisor = await Usuario.findOne({ _id: actualizado.revisor, activo: true }, { _id: 1 }).session(session).lean();
+        if (revisor && revisor._id !== usuario.correo) {
+          const { asunto, cuerpoHtml } = armarCorreo({
+            tramite: actualizado, evento, horaTexto: horaTexto(evento.registradoEn), nombres,
+            paraRevisor: true, cadaHoras: RECORDATORIO.activo ? RECORDATORIO.cadaHoras : null,
+          });
+          await Notificacion.create([{ evento: evento._id, tramite: id, para: [revisor._id], cc: [], asunto, cuerpoHtml }], { session });
+        }
       }
 
       resultado = { tramiteId: id, evento: evento.toObject() };

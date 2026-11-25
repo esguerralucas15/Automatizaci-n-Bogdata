@@ -3,7 +3,7 @@ import Evento from "../models/Evento.js";
 import Usuario from "../models/Usuario.js";
 import Notificacion from "../models/Notificacion.js";
 import Configuracion from "../models/Configuracion.js";
-import { ACCIONES, ESTADOS, ErrorFlujo, accionesDisponibles, etiquetaAccion } from "../services/flujo.js";
+import { ACCIONES, ESTADOS, CAMPOS_SISTEMA, ErrorFlujo, accionesDisponibles, etiquetaAccion, quienEspera } from "../services/flujo.js";
 import { registrarAccion } from "../services/registrarAccion.js";
 import { despacharDeEvento } from "../services/correo/despachador.js";
 import { valorLegible } from "../services/correo/plantillas.js";
@@ -35,11 +35,13 @@ export async function conEspera(tramites) {
   const conf = await Configuracion.actual();
   const instante = ahora().getTime();
   return tramites.map((t) => {
-    const campo = ESTADOS[t.estado].responsable;
+    const campo = quienEspera(t.estado);
     const horas = (instante - new Date(t.ultimoEventoEn).getTime()) / 3600000;
     return {
       ...t,
       esperaDe: campo === "revisor" ? "Equipo revisor" : campo ? nombres[t[campo]] ?? t[campo] : null,
+      // El ordenador firma en BOGDATA y el revisor registra la hora
+      firmaEnBogdata: ESTADOS[t.estado]?.esperaA === "ordenador",
       horasEspera: horas,
       detenido: !FINALES.includes(t.estado) && horas >= conf.horasDetenido,
     };
@@ -126,11 +128,23 @@ async function verDetalle(req, res, { errores = {}, valores = {}, accionConError
     Notificacion.find({ tramite: tramite._id }, { cuerpoHtml: 0 }).lean(),
     personas(),
   ]);
-  const correoDe = new Map(notificaciones.map((n) => [String(n.evento), n]));
+  // Un paso puede tener varios correos (p. ej. al ordenador y aparte al revisor): se muestran juntos
+  const correoDe = new Map();
+  for (const n of notificaciones) {
+    if (!n.evento) continue; // recordatorios
+    const k = String(n.evento);
+    const previo = correoDe.get(k);
+    if (!previo) correoDe.set(k, { ...n, para: [...n.para] });
+    else {
+      previo.para = [...new Set([...previo.para, ...n.para])];
+      if (previo.estado === "enviado" && n.estado !== "enviado") Object.assign(previo, { estado: n.estado, ultimoError: n.ultimoError, intentos: n.intentos });
+      if (n.enviadoEn && (!previo.enviadoEn || n.enviadoEn > previo.enviadoEn)) previo.enviadoEn = n.enviadoEn;
+    }
+  }
   const [conDatos] = await conEspera([tramite]);
 
   const linea = eventos.map((e) => {
-    const campos = ACCIONES[e.accion]?.campos ?? {};
+    const campos = { ...CAMPOS_SISTEMA, ...(ACCIONES[e.accion]?.campos ?? {}) };
     const diferenciaMin = e.horaDeclaradaBogdata ? Math.round((new Date(e.registradoEn) - new Date(e.horaDeclaradaBogdata)) / 60000) : null;
     return {
       ...e,

@@ -70,3 +70,30 @@ test("duraciones legibles", () => {
   assert.equal(duracionTexto(52 * 60), "2 d 4 h");
   assert.equal(duracionTexto(null), "—");
 });
+
+test("firma del ordenador registrada por el revisor: cuenta la hora de BOGDATA y el tiempo es del ordenador", () => {
+  let n = 100;
+  const e = (accion, usuario, horas, extra = {}) => ({ secuencia: ++n, tramite: "TR-9", accion, usuario, registradoEn: h(horas), ...extra });
+  const lista = [
+    e("REGISTRAR_WF", U.rev, 0),
+    e("APROBAR_WF_PRESUPUESTO", U.dir, 1),
+    // El ordenador firmó a las 3 h; el revisor lo registró a las 5 h
+    e("APROBAR_WF_ORDENADOR", U.rev, 5, { horaDeclaradaBogdata: h(3), datos: { firmadoPor: "sub@sed.gov.co" } }),
+    e("REGISTRAR_LOTE", U.rev, 6),
+  ];
+  const p = pasosConEspera(lista);
+  const de = (a) => p.find((x) => x.accion === a);
+  assert.equal(de("APROBAR_WF_ORDENADOR").esperaMin, 120); // de 1 h a 3 h: tiempo del ordenador
+  assert.equal(de("REGISTRAR_LOTE").esperaMin, 180); // desde la firma real (3 h) hasta el lote (6 h)
+
+  const r = indicadores({ pasos: p, nombres: { "sub@sed.gov.co": "Subsecretaria" } });
+  const sub = r.porPersona.find((x) => x.correo === "sub@sed.gov.co");
+  assert.deepEqual(sub.tiempos, [120]);
+  const rev = r.porPersona.find((x) => x.correo === "rev@sed.gov.co");
+  assert.deepEqual(rev.tardanzas, [120]); // el revisor tardó 2 h en registrarla
+  assert.ok(!rev.tiempos.includes(120));
+
+  // Pendiente de firma del ordenador: se le atribuye a él, no al equipo revisor
+  const pend = indicadores({ pasos: [], tramites: [{ _id: "TR-9", estado: "LOTE_FIRMADO_PRESUPUESTO", ordenador: "sub@sed.gov.co", ultimoEventoEn: h(0) }], ahora: h(2) });
+  assert.equal(pend.pendientes[0].quien, "sub@sed.gov.co");
+});

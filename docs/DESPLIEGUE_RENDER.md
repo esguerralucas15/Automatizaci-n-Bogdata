@@ -42,6 +42,8 @@ El usuario de producción solo puede leer y escribir en `bitacora_produccion`.
 ## 4. Despertador (solo si el servicio no es Starter y hay horas disponibles)
 cron-job.org → nueva tarea → `https://bitacora-pagos.onrender.com/salud` cada 10 minutos.
 
+Esta tarea es necesaria: en el plan gratuito Render apaga la app tras 15 minutos sin visitas y, apagada, no salen los recordatorios de cada 2 horas al revisor (firma del ordenador del gasto).
+
 ## 5. Verificar
 1. `https://…onrender.com/salud` debe responder `{"estado":"ok"}`.
 2. En los logs de Render debe aparecer `Correo activo: Gmail, remitente bitacora.pagos.sed@gmail.com`

@@ -38,6 +38,17 @@ export const CORREO = {
   },
 };
 
+// Recordatorio al revisor mientras espera la firma del ordenador del gasto en BOGDATA
+const horasRecordatorio = Number(process.env.RECORDATORIO_CADA_HORAS || 2);
+export const RECORDATORIO = {
+  activo: (process.env.RECORDATORIO_ACTIVO || "si").trim().toLowerCase() !== "no",
+  cadaHoras: horasRecordatorio > 0 ? horasRecordatorio : 2,
+  // Solo lunes a viernes en este horario (hora de Bogotá), para no enviar correos de noche
+  soloHorarioLaboral: (process.env.RECORDATORIO_SOLO_HORARIO_LABORAL || "si").trim().toLowerCase() !== "no",
+  horaInicio: process.env.RECORDATORIO_HORA_INICIO || "07:00",
+  horaFin: process.env.RECORDATORIO_HORA_FIN || "18:00",
+};
+
 // Qué falta para poder enviar (vacío = listo)
 export function faltaParaCorreo(c = CORREO) {
   const falta = [];

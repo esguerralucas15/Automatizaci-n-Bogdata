@@ -92,11 +92,13 @@ export async function despachar(id, { enviar = null, conf = CORREO, forzar = fal
   }
 }
 
-// Envía de inmediato el correo de un evento recién registrado
+// Envía de inmediato los correos de un evento recién registrado (puede haber más de uno)
 export async function despacharDeEvento(eventoId) {
   if (!correoActivo()) return null;
-  const n = await Notificacion.findOne({ evento: eventoId }, { _id: 1 }).lean();
-  return n ? despachar(n._id) : null;
+  const lista = await Notificacion.find({ evento: eventoId }, { _id: 1 }).sort({ _id: 1 }).lean();
+  let ultimo = null;
+  for (const n of lista) ultimo = await despachar(n._id);
+  return ultimo;
 }
 
 export async function reintentarPendientes(limite = 20) {

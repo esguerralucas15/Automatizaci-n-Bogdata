@@ -57,6 +57,7 @@
       <div class="card espera">
         <p class="card__titulo">En espera</p>
         <p class="espera__texto"><%= etiquetaEstado(t.estado) %> · espera a <strong><%= t.esperaDe %></strong> desde hace <%= esperaDe(t.horasEspera) %>.</p>
+        <% if (t.firmaEnBogdata) { %><p class="espera__texto">La firma se hace en BOGDATA. No hay que registrar nada aquí: el equipo revisor registra la hora de la firma.</p><% } %>
       </div>
     <% } %>
 

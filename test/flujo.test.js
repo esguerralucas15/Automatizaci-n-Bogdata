@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ESTADOS, ACCIONES, aplicarAccion, accionesDisponibles, esResponsable,
-  validarDatos, aDinero, destinatariosDe, ErrorFlujo,
+  validarDatos, aDinero, destinatariosDe, ErrorFlujo, quienEspera, ESPERAN_ORDENADOR,
 } from "../services/flujo.js";
 
 const revisor = { correo: "ana@ejemplo.gov.co", nombre: "Ana", rol: "revisor" };
@@ -39,23 +39,31 @@ test("camino completo: del cargue a la liberación", () => {
 
   t = paso(t, "APROBAR_WF_PRESUPUESTO", director);
   assert.equal(t.estado, "WF_APROBADO_PRESUPUESTO");
-  t = paso(t, "APROBAR_WF_ORDENADOR", subsec);
+  t = paso(t, "APROBAR_WF_ORDENADOR", revisor); // el ordenador firma en BOGDATA; lo registra el revisor
   assert.equal(t.estado, "WF_APROBADO");
   t = paso(t, "REGISTRAR_LOTE", otroRevisor, { lote: "0000001352", documentosContables: "300000687, 300000688" });
   assert.equal(t.estado, "LOTE_CREADO");
   t = paso(t, "FIRMAR_LOTE_PRESUPUESTO", director);
-  t = paso(t, "FIRMAR_LOTE_ORDENADOR", subsec);
+  t = paso(t, "FIRMAR_LOTE_ORDENADOR", otroRevisor);
   assert.equal(t.estado, "LOTE_FIRMADO");
   t = paso(t, "REGISTRAR_LIBERACION", revisor, { avisoEmbargos: "no" });
   assert.equal(t.estado, "LIBERADO");
   assert.deepEqual(accionesDisponibles(t, revisor), []);
 });
 
-test("solo el subsecretario asignado registra la firma del ordenador del gasto", () => {
+test("la firma del ordenador del gasto la registra el revisor; el ordenador no entra a la bitácora", () => {
+  for (const estado of ["WF_APROBADO_PRESUPUESTO", "LOTE_FIRMADO_PRESUPUESTO"]) {
+    const t = { estado, director: director.correo, ordenador: subsec.correo };
+    assert.equal(esResponsable(t, revisor), true);
+    assert.equal(esResponsable(t, subsec), false);
+    assert.deepEqual(accionesDisponibles(t, subsec), []);
+    assert.equal(quienEspera(estado), "ordenador"); // pero se le espera a él (tiempos, "espera a")
+  }
   const t = { estado: "WF_APROBADO_PRESUPUESTO", director: director.correo, ordenador: subsec.correo };
-  assert.equal(esResponsable(t, subsec), true);
-  assert.equal(esResponsable(t, otroSubsec), false);
-  assert.throws(() => aplicarAccion({ tramite: t, accion: "APROBAR_WF_ORDENADOR", usuario: otroSubsec }), /No te corresponde/);
+  assert.throws(() => aplicarAccion({ tramite: t, accion: "APROBAR_WF_ORDENADOR", usuario: subsec }), /No te corresponde/);
+  assert.equal(ACCIONES.APROBAR_WF_ORDENADOR.registraPorOtro, "ordenador");
+  assert.equal(ACCIONES.FIRMAR_LOTE_ORDENADOR.registraPorOtro, "ordenador");
+  assert.deepEqual(ESPERAN_ORDENADOR, ["WF_APROBADO_PRESUPUESTO", "LOTE_FIRMADO_PRESUPUESTO"]);
 });
 
 test("nadie se salta un paso ni firma por otro rol", () => {
@@ -79,7 +87,7 @@ test("solo revisores crean trámites", () => {
 
 test("rechazo del WF: siempre con anulación (no pide tipo) y se reinicia con WF nuevo", () => {
   const base = { director: director.correo, ordenador: subsec.correo };
-  const r = aplicarAccion({ tramite: { ...base, estado: "WF_APROBADO_PRESUPUESTO" }, accion: "RECHAZAR", usuario: subsec, datos: { motivo: "Valor no coincide", tipoRechazo: "sin_anulacion" } });
+  const r = aplicarAccion({ tramite: { ...base, estado: "WF_APROBADO_PRESUPUESTO" }, accion: "RECHAZAR", usuario: revisor, datos: { motivo: "Valor no coincide", tipoRechazo: "sin_anulacion" } });
   assert.equal(r.estadoNuevo, "DEVUELTO");
   assert.deepEqual(r.datos, { motivo: "Valor no coincide" }); // el tipo no aplica al WF
   assert.deepEqual(r.notificar, ["revisor", "director"]); // rechaza el ordenador: avisa también al director
@@ -93,10 +101,10 @@ test("rechazo del WF: siempre con anulación (no pide tipo) y se reinicia con WF
 test("rechazo del lote: con anulación reinicia con WF nuevo; sin anulación pide un lote nuevo con el mismo WF", () => {
   const base = { director: director.correo, ordenador: subsec.correo };
   const lote = { ...base, estado: "LOTE_FIRMADO_PRESUPUESTO" };
-  assert.ok(!accionesDisponibles(lote, subsec).includes("RECHAZAR")); // en el lote se usa RECHAZAR_LOTE
-  assert.throws(() => aplicarAccion({ tramite: lote, accion: "RECHAZAR_LOTE", usuario: subsec, datos: { motivo: "x" } }), /Revisa/); // exige el tipo
+  assert.ok(!accionesDisponibles(lote, revisor).includes("RECHAZAR")); // en el lote se usa RECHAZAR_LOTE
+  assert.throws(() => aplicarAccion({ tramite: lote, accion: "RECHAZAR_LOTE", usuario: revisor, datos: { motivo: "x" } }), /Revisa/); // exige el tipo
 
-  const con = aplicarAccion({ tramite: lote, accion: "RECHAZAR_LOTE", usuario: subsec, datos: { motivo: "x", tipoRechazo: "con_anulacion" } });
+  const con = aplicarAccion({ tramite: lote, accion: "RECHAZAR_LOTE", usuario: revisor, datos: { motivo: "x", tipoRechazo: "con_anulacion" } });
   assert.equal(con.estadoNuevo, "DEVUELTO");
 
   const sin = aplicarAccion({ tramite: { ...base, estado: "LOTE_CREADO" }, accion: "RECHAZAR_LOTE", usuario: director, datos: { motivo: "x", tipoRechazo: "sin_anulacion" } });

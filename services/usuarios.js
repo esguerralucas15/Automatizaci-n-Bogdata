@@ -6,7 +6,9 @@ import Usuario from "../models/Usuario.js";
 import Tramite from "../models/Tramite.js";
 import Notificacion from "../models/Notificacion.js";
 import { ROLES, NOMBRE_ROL, CORREO, tieneRol, rolesCon } from "../models/roles.js";
-import { ErrorFlujo, ESTADOS } from "./flujo.js";
+import { ErrorFlujo, quienEspera } from "./flujo.js";
+import Configuracion from "../models/Configuracion.js";
+import { apoyosDelOrdenador } from "./copias.js";
 import { insertarEvento } from "./bitacora.js";
 import { armarCorreo } from "./correo/plantillas.js";
 import { horaTexto } from "./registrarAccion.js";
@@ -165,7 +167,7 @@ export async function reasignarTramites({ correo, reemplazo, motivo = "", autor,
     const tramites = await Tramite.find({ [campo]: correo, estado: { $nin: FINALES } }).session(session).lean();
     const conCorreo = [];
     for (const t of tramites) {
-      const esperaba = ESTADOS[t.estado].responsable === campo;
+      const esperaba = quienEspera(t.estado) === campo;
       const evento = await insertarEvento(
         {
           tramite: t._id, accion: "TRAMITE_REASIGNADO", estadoAnterior: t.estado, estadoNuevo: t.estado, usuario: autor,
@@ -187,7 +189,10 @@ export async function reasignarTramites({ correo, reemplazo, motivo = "", autor,
           evento: { ...evento.toObject(), datos: {} },
           horaTexto: horaTexto(evento.registradoEn),
         });
-        await Notificacion.create([{ evento: evento._id, tramite: t._id, para: [nuevo._id], cc: [], asunto, cuerpoHtml }], { session });
+        // Si es el ordenador, el aviso también le llega a su persona de apoyo
+        const apoyos = campo === "ordenador" ? apoyosDelOrdenador((await Configuracion.actual()).destinatariosCopia, { subsecretaria: t.subsecretaria }) : [];
+        const para = [...new Set([nuevo._id, ...apoyos])];
+        await Notificacion.create([{ evento: evento._id, tramite: t._id, para, cc: [], asunto, cuerpoHtml }], { session });
         conCorreo.push(evento._id);
       }
     }

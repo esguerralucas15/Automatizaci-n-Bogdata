@@ -3,8 +3,11 @@
 // Regla: cuando un paso queda registrado, el trámite pasa a esperar a la siguiente persona.
 // El tiempo de respuesta de un paso = hora de su registro − hora del paso anterior del mismo
 // trámite. Ese tiempo se le atribuye a quien registró el paso (era su turno).
+// Excepción: la firma del ordenador del gasto la registra el revisor con la hora de BOGDATA.
+// Ahí cuenta la hora de la firma (no la del registro) y el tiempo es del ordenador; la demora
+// en registrarla es del revisor.
 // Son horas calendario (incluyen noches y fines de semana).
-import { ESTADOS, ACCIONES } from "./flujo.js";
+import { ESTADOS, ACCIONES, quienEspera } from "./flujo.js";
 
 // Etapas que se miden (el cargue inicial no tiene paso anterior)
 export const ETAPAS = [
@@ -22,6 +25,10 @@ export const ETAPAS = [
 const MEDIDAS = new Set(ETAPAS.map((e) => e.accion));
 
 const min = (a, b) => (new Date(b) - new Date(a)) / 60000;
+
+// Momento en que de verdad se hizo el paso: la hora de la firma en BOGDATA si el revisor
+// la registró por otra persona; si no, la hora de registro
+const momento = (e) => (ACCIONES[e.accion]?.registraPorOtro && e.horaDeclaradaBogdata ? e.horaDeclaradaBogdata : e.registradoEn);
 
 // "45 min" · "3 h 20 min" · "2 d 4 h"
 export function duracionTexto(minutos) {
@@ -60,7 +67,7 @@ export function pasosConEspera(eventos) {
       const anterior = lista[i - 1];
       pasos.push({
         ...e,
-        esperaMin: anterior ? min(anterior.registradoEn, e.registradoEn) : null,
+        esperaMin: anterior ? Math.max(0, min(momento(anterior), momento(e))) : null,
         // Minutos entre lo que la persona dice que hizo en BOGDATA y el registro en la app
         tardanzaMin: e.horaDeclaradaBogdata ? Math.max(0, min(e.horaDeclaradaBogdata, e.registradoEn)) : null,
       });
@@ -82,7 +89,7 @@ export function indicadores({ pasos, tramites = [], ahora = new Date(), nombres 
   const pendientes = tramites
     .filter((t) => !ESTADOS[t.estado]?.final && ESTADOS[t.estado]?.responsable)
     .map((t) => {
-      const campo = ESTADOS[t.estado].responsable;
+      const campo = quienEspera(t.estado);
       return { tramite: t._id, estado: t.estado, quien: campo === "revisor" ? "revisores" : t[campo], esperaMin: min(t.ultimoEventoEn, ahora) };
     });
 
@@ -96,8 +103,10 @@ export function indicadores({ pasos, tramites = [], ahora = new Date(), nombres 
     // Solo pasos del trámite (no reasignaciones ni cambios de usuarios)
     if (!p.usuario?.correo || p.usuario.rol === "sistema" || !ACCIONES[p.accion]) continue;
     const per = persona(p.usuario.correo, p.usuario.nombre, p.usuario.rol);
-    per.pasos++;
-    if (MEDIDAS.has(p.accion) && p.esperaMin !== null) per.tiempos.push(p.esperaMin);
+    // Firma registrada por el revisor: el paso y su tiempo son de quien firmó en BOGDATA
+    const firmante = ACCIONES[p.accion].registraPorOtro && p.datos?.firmadoPor ? persona(p.datos.firmadoPor) : per;
+    firmante.pasos++;
+    if (MEDIDAS.has(p.accion) && p.esperaMin !== null) firmante.tiempos.push(p.esperaMin);
     if (p.tardanzaMin !== null) per.tardanzas.push(p.tardanzaMin);
   }
   for (const pe of pendientes) {

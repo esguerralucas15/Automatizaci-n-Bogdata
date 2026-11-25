@@ -29,6 +29,9 @@ const tramiteSchema = new Schema(
     // No cambia si se reasigna el firmante por un encargo.
     subsecretaria: { type: String, default: "" },
     ultimoEventoEn: { type: Date, required: true },
+    // Último recordatorio al revisor para que revise si el ordenador ya firmó en BOGDATA
+    recordatorioEn: { type: Date, default: null },
+    recordatorios: { type: Number, default: 0 },
   },
   { collection: "tramites", versionKey: false, timestamps: true }
 );

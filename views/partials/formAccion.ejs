@@ -2,6 +2,10 @@
   // Parámetros: a (acción con codigo, etiqueta, campos), url, errores, valores, opciones, secundaria
   const tieneMotivo = 'motivo' in a.campos;
   const pre = a.codigo.toLowerCase() + '-';
+  // Firma registrada por el revisor: la hora es obligatoria y no se propone "ahora"
+  // (debe ser la de BOGDATA)
+  const porOtro = Boolean(a.registraPorOtro);
+  const horaValor = porOtro ? (valores.accion === a.codigo ? valores.horaDeclarada : '') : valores.horaDeclarada;
 %>
 <form class="formulario" action="<%= url %>" method="POST" novalidate>
   <input type="hidden" name="accion" value="<%= a.codigo %>">
@@ -16,9 +20,9 @@
       </div>
     <% } %>
     <div class="campo <%= errores.horaDeclaradaBogdata ? 'is-error' : '' %>">
-      <label class="campo__label" for="<%= pre %>hora">¿A qué hora lo hiciste en BOGDATA?</label>
-      <input class="campo__input" type="datetime-local" id="<%= pre %>hora" name="horaDeclarada" value="<%= valores.horaDeclarada || '' %>">
-      <p class="campo__ayuda">La hora de registro la pone el sistema. Este dato es la hora real en BOGDATA, si fue antes.</p>
+      <label class="campo__label" for="<%= pre %>hora"><%= a.etiquetaHora || '¿A qué hora lo hiciste en BOGDATA?' %></label>
+      <input class="campo__input" type="datetime-local" id="<%= pre %>hora" name="horaDeclarada" value="<%= horaValor || '' %>" <%= porOtro ? 'required' : '' %>>
+      <p class="campo__ayuda"><%= porOtro ? 'Obligatoria. Cópiala de BOGDATA: con ella se mide el tiempo de firma del ordenador del gasto.' : 'La hora de registro la pone el sistema. Este dato es la hora real en BOGDATA, si fue antes.' %></p>
       <% if (errores.horaDeclaradaBogdata) { %><p class="campo__error"><%= errores.horaDeclaradaBogdata %></p><% } %>
     </div>
   </div>

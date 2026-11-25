@@ -11,20 +11,33 @@ import { tieneRol } from "../models/roles.js";
 //   4. Firmas del lote: director y subsecretario
 //   5. Liberación para programación de pago
 
-// "responsable" es el campo del trámite con el correo de quien debe actuar,
+// "responsable" es el campo del trámite con el correo de quien debe registrar el paso,
 // o "revisor" (cualquier usuario con rol revisor puede continuar).
+// "esperaA": a quién se espera de verdad cuando no es quien registra. El ordenador del gasto
+// firma en BOGDATA sin entrar a la bitácora; el equipo revisor registra la hora de su firma.
 export const ESTADOS = {
   WF_CARGADO: { etiqueta: "WF cargado", espera: "Firma del WF – Responsable de presupuesto", responsable: "director", etapa: 1 },
-  WF_APROBADO_PRESUPUESTO: { etiqueta: "WF aprobado por Presupuesto", espera: "Firma del WF – Ordenador del gasto", responsable: "ordenador", etapa: 2 },
+  WF_APROBADO_PRESUPUESTO: { etiqueta: "WF aprobado por Presupuesto", espera: "Firma del WF – Ordenador del gasto (en BOGDATA)", responsable: "revisor", esperaA: "ordenador", etapa: 2 },
   WF_APROBADO: { etiqueta: "WF aprobado", espera: "Generación del lote", responsable: "revisor", etapa: 3 },
   LOTE_CREADO: { etiqueta: "Lote creado", espera: "Firma del lote – Responsable de presupuesto", responsable: "director", etapa: 4 },
-  LOTE_FIRMADO_PRESUPUESTO: { etiqueta: "Lote firmado por Presupuesto", espera: "Firma del lote – Ordenador del gasto", responsable: "ordenador", etapa: 5 },
+  LOTE_FIRMADO_PRESUPUESTO: { etiqueta: "Lote firmado por Presupuesto", espera: "Firma del lote – Ordenador del gasto (en BOGDATA)", responsable: "revisor", esperaA: "ordenador", etapa: 5 },
   LOTE_FIRMADO: { etiqueta: "Lote firmado", espera: "Confirmación de liberación", responsable: "revisor", etapa: 6 },
   LIBERADO: { etiqueta: "Liberado para pago", espera: null, responsable: null, etapa: 7, final: true },
   DEVUELTO: { etiqueta: "Devuelto", espera: "Reinicio con nuevo WF o anulación (equipo revisor)", responsable: "revisor", etapa: 0 },
   // Lote rechazado sin anulación: se conserva el WF y el revisor genera un lote nuevo
   LOTE_DEVUELTO: { etiqueta: "Lote devuelto", espera: "Generación de un nuevo lote (mismo WF)", responsable: "revisor", etapa: 3 },
   ANULADO: { etiqueta: "Anulado", espera: null, responsable: null, etapa: 0, final: true },
+};
+
+// Campo del trámite con la persona a la que se espera (para tiempos y "espera a")
+export const quienEspera = (estado) => ESTADOS[estado]?.esperaA ?? ESTADOS[estado]?.responsable ?? null;
+
+// Estados en que se espera la firma del ordenador del gasto (con recordatorio al revisor)
+export const ESPERAN_ORDENADOR = Object.keys(ESTADOS).filter((e) => ESTADOS[e].esperaA === "ordenador");
+
+// Datos que agrega el sistema al evento (no los escribe la persona)
+export const CAMPOS_SISTEMA = {
+  firmadoPor: { tipo: "correo", etiqueta: "Firmó en BOGDATA" },
 };
 
 // Rol que debe tener la persona según el campo responsable
@@ -35,15 +48,17 @@ const ROL_DE_RESPONSABLE = { revisor: "revisor", director: "director", ordenador
 const FIRMAS_DEL_WF = ["WF_CARGADO", "WF_APROBADO_PRESUPUESTO"];
 const FIRMAS_DEL_LOTE = ["LOTE_CREADO", "LOTE_FIRMADO_PRESUPUESTO"];
 // Al revisor, y al director si quien rechaza es el ordenador (niveles anteriores)
-const avisoDeRechazo = (estado) => (ESTADOS[estado].responsable === "ordenador" ? ["revisor", "director"] : ["revisor"]);
+const avisoDeRechazo = (estado) => (ESTADOS[estado].esperaA === "ordenador" ? ["revisor", "director"] : ["revisor"]);
 
 // Tipos de campo: texto, numeroWF, dinero, entero, correo, booleano, lista, opcion
 // "notificar": claves que el servicio de correo convierte en direcciones:
 //   director | ordenador | revisor (quien creó el trámite) | admin
 //   adminRevisor: solo quienes tienen el rol "Administrador(a) y revisor(a)" (Manuel);
 //   si no hay nadie con ese rol, el aviso va a la administración
-//   apoyoOrdenador: la persona que apoya al subsecretario a firmar (hoja "Solo copia" con su
-//   subsecretaría); si la subsecretaría no tiene persona de apoyo, el aviso va al subsecretario
+//   ordenador: el ordenador del gasto Y la persona que lo apoya a firmar (hoja "Solo copia"
+//   con su subsecretaría): todo correo al ordenador le llega también a su apoyo
+// "registraPorOtro": el revisor registra el paso por la persona de ese campo (el ordenador
+// firma en BOGDATA); la hora de la firma es obligatoria y el tiempo se le atribuye a ella.
 // Además, cada acción lleva en copia a quien la hoja "Solo copia" indique (services/copias.js).
 export const ACCIONES = {
   REGISTRAR_WF: {
@@ -66,12 +81,16 @@ export const ACCIONES = {
     desde: ["WF_CARGADO"],
     a: "WF_APROBADO_PRESUPUESTO",
     campos: {},
-    notificar: ["apoyoOrdenador"],
+    // Al ordenador (y su apoyo) para que firme en BOGDATA. El revisor, que registrará la
+    // firma, recibe un correo aparte (registrarAccion: estados con esperaA)
+    notificar: ["ordenador"],
   },
   APROBAR_WF_ORDENADOR: {
-    etiqueta: "Registrar firma del WF (Ordenador del gasto)",
+    etiqueta: "Registrar firma del WF del ordenador del gasto",
     desde: ["WF_APROBADO_PRESUPUESTO"],
     a: "WF_APROBADO",
+    registraPorOtro: "ordenador",
+    etiquetaHora: "¿A qué hora firmó el ordenador del gasto en BOGDATA?",
     campos: {},
     notificar: ["revisor"],
   },
@@ -90,12 +109,14 @@ export const ACCIONES = {
     desde: ["LOTE_CREADO"],
     a: "LOTE_FIRMADO_PRESUPUESTO",
     campos: {},
-    notificar: ["apoyoOrdenador"],
+    notificar: ["ordenador"],
   },
   FIRMAR_LOTE_ORDENADOR: {
-    etiqueta: "Registrar firma del lote (Ordenador del gasto)",
+    etiqueta: "Registrar firma del lote del ordenador del gasto",
     desde: ["LOTE_FIRMADO_PRESUPUESTO"],
     a: "LOTE_FIRMADO",
+    registraPorOtro: "ordenador",
+    etiquetaHora: "¿A qué hora firmó el ordenador del gasto en BOGDATA?",
     campos: {},
     notificar: ["revisor", "adminRevisor"],
   },

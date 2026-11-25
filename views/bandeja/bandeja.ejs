@@ -2,14 +2,14 @@
 <div class="encabezado">
   <div>
     <h2 class="encabezado__titulo">Bienvenid@ <%= usuario.nombre %></h2>
-    <p class="encabezado__info"><%= nombreRol(usuario.rol) %> · Trámites que esperan tu registro</p>
+    <p class="encabezado__info"><%= nombreRol(usuario.rol) %> · <%= esOrdenador ? 'Trámites que esperan tu firma en BOGDATA' : 'Trámites que esperan tu registro' %></p>
   </div>
   <% if (tieneRol(usuario, 'revisor')) { %><a href="/tramites/nuevo" class="btn btn--primario btn--mediano">Nuevo trámite</a><% } %>
 </div>
 
 <div class="admin-stats admin-stats--tres">
   <div class="card stat">
-    <p class="card__titulo">Pendientes de mi registro</p>
+    <p class="card__titulo"><%= esOrdenador ? 'Pendientes de mi firma en BOGDATA' : 'Pendientes de mi registro' %></p>
     <p class="stat__valor"><%= pendientes.length %> <span><%= pendientes.length === 1 ? 'Trámite' : 'Trámites' %></span></p>
   </div>
   <div class="card stat">
@@ -23,7 +23,16 @@
 </div>
 
 <div class="card tabla-card">
-  <p class="card__titulo">Mi bandeja</p>
-  <%- include('../partials/tablaTramites', { tramites: pendientes, textoVacio: 'No tienes trámites pendientes. Cuando alguien registre un paso que te corresponda, te llegará un correo y aparecerá aquí.' }) %>
+  <p class="card__titulo"><%= esOrdenador ? 'Esperan tu firma en BOGDATA' : 'Mi bandeja' %></p>
+  <% if (esOrdenador) { %>
+    <p class="encabezado__info">Firma en BOGDATA como siempre. No tienes que registrar nada en la bitácora: el equipo revisor registra la hora de tu firma.</p>
+  <% } %>
+  <%- include('../partials/tablaTramites', { tramites: pendientes, textoVacio: esOrdenador ? 'No tienes firmas pendientes. Cuando un trámite de tu subsecretaría esté listo para tu firma, te llegará un correo y aparecerá aquí.' : 'No tienes trámites pendientes. Cuando alguien registre un paso que te corresponda, te llegará un correo y aparecerá aquí.' }) %>
 </div>
+<% if (enCursoLista) { %>
+  <div class="card tabla-card">
+    <p class="card__titulo">Mis trámites en curso</p>
+    <%- include('../partials/tablaTramites', { tramites: enCursoLista, textoVacio: 'No tienes trámites en curso.' }) %>
+  </div>
+<% } %>
 <%- include('../partials/layout-fin') %>
