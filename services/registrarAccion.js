@@ -11,7 +11,7 @@ import Configuracion from "../models/Configuracion.js";
 import { ACCIONES, ESTADOS, aplicarAccion, ErrorFlujo } from "./flujo.js";
 import { insertarEvento } from "./bitacora.js";
 import { resolverDestinatarios } from "./destinatarios.js";
-import { copiasPara, apoyosDelOrdenador } from "./copias.js";
+import { copiasPara, apoyosDelOrdenador, sinRevisoresAjenos } from "./copias.js";
 import { RECORDATORIO } from "../config/config.js";
 import { armarCorreo } from "./correo/plantillas.js";
 import { ahora, aFechaHora, partesBogota, fechaLegible, horaLegible } from "./tiempo.js";
@@ -190,10 +190,14 @@ export async function registrarAccion({ tramiteId = null, accion, usuario, datos
       ]);
       // Trámites anteriores a este campo: se toma la subsecretaría del ordenador asignado
       const subsecretaria = actualizado.subsecretaria || personas.find((x) => x._id === actualizado.ordenador)?.subsecretaria || "";
+      const copiasHoja = copiasPara(accion, conf.destinatariosCopia, { subsecretaria });
+      const revisoresEnCopia = copiasHoja.length
+        ? (await Usuario.find({ _id: { $in: copiasHoja }, rol: { $in: rolesCon("revisor") } }, { _id: 1 }).session(session).lean()).map((u) => u._id)
+        : [];
       let { para, cc } = resolverDestinatarios(r.notificar, actualizado, {
         admins: admins.map((a) => a._id),
         adminRevisores: admins.filter((a) => a.rol === "admin_revisor").map((a) => a._id),
-        copias: copiasPara(accion, conf.destinatariosCopia, { subsecretaria }),
+        copias: sinRevisoresAjenos(copiasHoja, revisoresEnCopia, actualizado.revisor),
         apoyos: apoyosDelOrdenador(conf.destinatariosCopia, { subsecretaria }),
         autor: usuario.correo,
       });

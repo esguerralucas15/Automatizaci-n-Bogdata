@@ -77,6 +77,14 @@ export function apoyosDeSubsecretaria(accion, destinatariosCopia = [], { subsecr
     .map((c) => c.correo);
 }
 
+// Un revisor que está en la hoja "Solo copia" recibe la copia solo de los trámites que él creó:
+// si no, a cada revisor le llegarían los pasos de los trámites de los demás.
+// revisores: correos de las personas con rol de revisor · revisorDelTramite: quien lo creó
+export function sinRevisoresAjenos(copias, revisores, revisorDelTramite) {
+  const esRevisor = new Set(revisores);
+  return copias.filter((c) => !esRevisor.has(c) || c === revisorDelTramite);
+}
+
 // Correos que deben ir en copia para una acción de un trámite dirigido a `subsecretaria`
 export function copiasPara(accion, destinatariosCopia = [], { subsecretaria = "" } = {}) {
   const delTramite = claveSubsecretaria(subsecretaria);

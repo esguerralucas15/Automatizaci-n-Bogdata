@@ -95,3 +95,17 @@ test("nivel 1: el aviso va al ordenador Y a su persona de apoyo", async () => {
   assert.deepEqual(copiasPara("REINICIAR", copias, { subsecretaria: "Gestión Institucional" }), ["jguerreroc@sed.gov.co", "mrubioa@sed.gov.co"]);
   assert.deepEqual(copiasPara("ANULAR", copias, { subsecretaria: "Gestión Institucional" }), ["jguerreroc@sed.gov.co"]);
 });
+
+test("revisores en la hoja de copias: solo reciben la copia de sus propios trámites", async () => {
+  const { sinRevisoresAjenos } = await import("../services/copias.js");
+  const hoja = [
+    { correo: "gina@sed.gov.co", recibe: "aprobación del WF y lote nivel 2" },
+    { correo: "deisy@sed.gov.co", recibe: "aprobación del WF y lote nivel 2" },
+    { correo: "tesoreria@sed.gov.co", recibe: "aprobación del WF y lote nivel 2" },
+  ];
+  const copias = copiasPara("APROBAR_WF_ORDENADOR", hoja);
+  const revisores = ["gina@sed.gov.co", "deisy@sed.gov.co"];
+  // Trámite de Gina: le llega a ella (y a quien no es revisor), no a Deisy
+  assert.deepEqual(sinRevisoresAjenos(copias, revisores, "gina@sed.gov.co"), ["gina@sed.gov.co", "tesoreria@sed.gov.co"]);
+  assert.deepEqual(sinRevisoresAjenos(copias, revisores, "otro@sed.gov.co"), ["tesoreria@sed.gov.co"]);
+});
