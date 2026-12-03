@@ -8,6 +8,7 @@ import { rolesCon } from "../models/roles.js";
 import Notificacion from "../models/Notificacion.js";
 import Contador from "../models/Contador.js";
 import Configuracion from "../models/Configuracion.js";
+import Evento from "../models/Evento.js";
 import { ACCIONES, ESTADOS, aplicarAccion, ErrorFlujo } from "./flujo.js";
 import { insertarEvento } from "./bitacora.js";
 import { resolverDestinatarios } from "./destinatarios.js";
@@ -38,7 +39,7 @@ export function validarHoraDeclarada(texto, { instante, desde = null, requerida 
   }
   if (desde && fecha.getTime() < Math.floor(new Date(desde).getTime() / 60_000) * 60_000) {
     throw new ErrorFlujo("Revisa los datos marcados", {
-      horaDeclaradaBogdata: "No puede ser anterior al paso previo del trámite",
+      horaDeclaradaBogdata: `No puede ser anterior al paso previo del trámite (${horaTexto(desde)})`,
     });
   }
   return fecha;
@@ -48,6 +49,22 @@ export const horaTexto = (instante) => {
   const p = partesBogota(new Date(instante));
   return `${fechaLegible(p.fecha)}, ${horaLegible(p.hora)}`;
 };
+
+// Momento real del último paso del trámite: la hora de BOGDATA si se dio, si no la de registro.
+// La hora que se declara en el paso nuevo se compara con esta (no con la de registro: el paso
+// anterior pudo anotarse en la bitácora después de que el siguiente ya ocurrió en BOGDATA).
+export const momentoDelPaso = (evento) => (evento ? evento.horaDeclaradaBogdata ?? evento.registradoEn : null);
+
+async function ultimoMomento(tramiteId, session) {
+  const ultimo = await Evento.findOne(
+    { tramite: tramiteId, accion: { $in: Object.keys(ACCIONES) } },
+    { horaDeclaradaBogdata: 1, registradoEn: 1 }
+  )
+    .sort({ secuencia: -1 })
+    .session(session)
+    .lean();
+  return momentoDelPaso(ultimo);
+}
 
 // Valida que los firmantes asignados existan, estén activos y tengan el rol correcto
 async function validarAsignados(datos, session) {
@@ -111,7 +128,8 @@ export async function registrarAccion({ tramiteId = null, accion, usuario, datos
       const r = aplicarAccion({ tramite, accion, usuario, datos });
       const instante = ahora();
       const porOtro = ACCIONES[accion].registraPorOtro;
-      const hora = validarHoraDeclarada(horaDeclarada, { instante, desde: tramite?.ultimoEventoEn, requerida: Boolean(porOtro) });
+      const desde = tramite ? (await ultimoMomento(tramite._id, session)) ?? tramite.ultimoEventoEn : null;
+      const hora = validarHoraDeclarada(horaDeclarada, { instante, desde, requerida: Boolean(porOtro) });
       // Queda en la bitácora quién firmó en BOGDATA (el revisor solo lo registra)
       if (porOtro) r.datos.firmadoPor = tramite[porOtro];
 
