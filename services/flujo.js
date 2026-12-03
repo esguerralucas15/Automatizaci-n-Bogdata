@@ -11,8 +11,9 @@ import { tieneRol } from "../models/roles.js";
 //   4. Firmas del lote: director y subsecretario
 //   5. Liberación para programación de pago
 
-// "responsable" es el campo del trámite con el correo de quien debe registrar el paso,
-// o "revisor" (cualquier usuario con rol revisor puede continuar).
+// "responsable" es el campo del trámite con el correo de quien debe registrar el paso.
+// "revisor" = quien creó el trámite (solo esa persona lo continúa; la administración
+// puede reasignarlo a otro revisor por ausencia).
 // "esperaA": a quién se espera de verdad cuando no es quien registra. El ordenador del gasto
 // firma en BOGDATA sin entrar a la bitácora; el equipo revisor registra la hora de su firma.
 export const ESTADOS = {
@@ -195,7 +196,6 @@ export function esResponsable(tramite, usuario) {
   const campo = ESTADOS[tramite.estado]?.responsable;
   if (!campo || !usuario) return false;
   if (!tieneRol(usuario, ROL_DE_RESPONSABLE[campo])) return false;
-  if (campo === "revisor") return true; // cualquier revisor puede continuar
   return tramite[campo] === usuario.correo;
 }
 

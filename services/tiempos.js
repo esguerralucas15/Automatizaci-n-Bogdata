@@ -90,7 +90,7 @@ export function indicadores({ pasos, tramites = [], ahora = new Date(), nombres 
     .filter((t) => !ESTADOS[t.estado]?.final && ESTADOS[t.estado]?.responsable)
     .map((t) => {
       const campo = quienEspera(t.estado);
-      return { tramite: t._id, estado: t.estado, quien: campo === "revisor" ? "revisores" : t[campo], esperaMin: min(t.ultimoEventoEn, ahora) };
+      return { tramite: t._id, estado: t.estado, quien: t[campo] ?? "revisores", esperaMin: min(t.ultimoEventoEn, ahora) };
     });
 
   // Por persona

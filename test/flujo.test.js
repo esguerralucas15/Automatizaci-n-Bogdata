@@ -41,10 +41,13 @@ test("camino completo: del cargue a la liberación", () => {
   assert.equal(t.estado, "WF_APROBADO_PRESUPUESTO");
   t = paso(t, "APROBAR_WF_ORDENADOR", revisor); // el ordenador firma en BOGDATA; lo registra el revisor
   assert.equal(t.estado, "WF_APROBADO");
-  t = paso(t, "REGISTRAR_LOTE", otroRevisor, { lote: "0000001352", documentosContables: "300000687, 300000688" });
+  // Solo el revisor que creó el trámite lo continúa
+  assert.throws(() => aplicarAccion({ tramite: t, accion: "REGISTRAR_LOTE", usuario: otroRevisor, datos: { lote: "1" } }), /No te corresponde/);
+  t = paso(t, "REGISTRAR_LOTE", revisor, { lote: "0000001352", documentosContables: "300000687, 300000688" });
   assert.equal(t.estado, "LOTE_CREADO");
   t = paso(t, "FIRMAR_LOTE_PRESUPUESTO", director);
-  t = paso(t, "FIRMAR_LOTE_ORDENADOR", otroRevisor);
+  assert.deepEqual(accionesDisponibles(t, otroRevisor), []);
+  t = paso(t, "FIRMAR_LOTE_ORDENADOR", revisor);
   assert.equal(t.estado, "LOTE_FIRMADO");
   t = paso(t, "REGISTRAR_LIBERACION", revisor, { avisoEmbargos: "no" });
   assert.equal(t.estado, "LIBERADO");
@@ -53,13 +56,13 @@ test("camino completo: del cargue a la liberación", () => {
 
 test("la firma del ordenador del gasto la registra el revisor; el ordenador no entra a la bitácora", () => {
   for (const estado of ["WF_APROBADO_PRESUPUESTO", "LOTE_FIRMADO_PRESUPUESTO"]) {
-    const t = { estado, director: director.correo, ordenador: subsec.correo };
+    const t = { estado, director: director.correo, ordenador: subsec.correo, revisor: revisor.correo };
     assert.equal(esResponsable(t, revisor), true);
     assert.equal(esResponsable(t, subsec), false);
     assert.deepEqual(accionesDisponibles(t, subsec), []);
     assert.equal(quienEspera(estado), "ordenador"); // pero se le espera a él (tiempos, "espera a")
   }
-  const t = { estado: "WF_APROBADO_PRESUPUESTO", director: director.correo, ordenador: subsec.correo };
+  const t = { estado: "WF_APROBADO_PRESUPUESTO", director: director.correo, ordenador: subsec.correo, revisor: revisor.correo };
   assert.throws(() => aplicarAccion({ tramite: t, accion: "APROBAR_WF_ORDENADOR", usuario: subsec }), /No te corresponde/);
   assert.equal(ACCIONES.APROBAR_WF_ORDENADOR.registraPorOtro, "ordenador");
   assert.equal(ACCIONES.FIRMAR_LOTE_ORDENADOR.registraPorOtro, "ordenador");
@@ -67,7 +70,7 @@ test("la firma del ordenador del gasto la registra el revisor; el ordenador no e
 });
 
 test("nadie se salta un paso ni firma por otro rol", () => {
-  const t = { estado: "WF_CARGADO", director: director.correo, ordenador: subsec.correo };
+  const t = { estado: "WF_CARGADO", director: director.correo, ordenador: subsec.correo, revisor: revisor.correo };
   assert.throws(() => aplicarAccion({ tramite: t, accion: "APROBAR_WF_ORDENADOR", usuario: subsec }), ErrorFlujo);
   assert.throws(() => aplicarAccion({ tramite: t, accion: "APROBAR_WF_PRESUPUESTO", usuario: revisor }), /No te corresponde/);
   assert.throws(() => aplicarAccion({ tramite: t, accion: "APROBAR_WF_PRESUPUESTO", usuario: admin }), /No te corresponde/);
@@ -75,7 +78,7 @@ test("nadie se salta un paso ni firma por otro rol", () => {
 });
 
 test("el mismo paso no se registra dos veces", () => {
-  const t = { estado: "WF_APROBADO_PRESUPUESTO", director: director.correo, ordenador: subsec.correo };
+  const t = { estado: "WF_APROBADO_PRESUPUESTO", director: director.correo, ordenador: subsec.correo, revisor: revisor.correo };
   assert.throws(() => aplicarAccion({ tramite: t, accion: "APROBAR_WF_PRESUPUESTO", usuario: director }), /ya haya registrado/);
 });
 
@@ -86,7 +89,7 @@ test("solo revisores crean trámites", () => {
 });
 
 test("rechazo del WF: siempre con anulación (no pide tipo) y se reinicia con WF nuevo", () => {
-  const base = { director: director.correo, ordenador: subsec.correo };
+  const base = { director: director.correo, ordenador: subsec.correo, revisor: revisor.correo };
   const r = aplicarAccion({ tramite: { ...base, estado: "WF_APROBADO_PRESUPUESTO" }, accion: "RECHAZAR", usuario: revisor, datos: { motivo: "Valor no coincide", tipoRechazo: "sin_anulacion" } });
   assert.equal(r.estadoNuevo, "DEVUELTO");
   assert.deepEqual(r.datos, { motivo: "Valor no coincide" }); // el tipo no aplica al WF
@@ -99,7 +102,7 @@ test("rechazo del WF: siempre con anulación (no pide tipo) y se reinicia con WF
 });
 
 test("rechazo del lote: con anulación reinicia con WF nuevo; sin anulación pide un lote nuevo con el mismo WF", () => {
-  const base = { director: director.correo, ordenador: subsec.correo };
+  const base = { director: director.correo, ordenador: subsec.correo, revisor: revisor.correo };
   const lote = { ...base, estado: "LOTE_FIRMADO_PRESUPUESTO" };
   assert.ok(!accionesDisponibles(lote, revisor).includes("RECHAZAR")); // en el lote se usa RECHAZAR_LOTE
   assert.throws(() => aplicarAccion({ tramite: lote, accion: "RECHAZAR_LOTE", usuario: revisor, datos: { motivo: "x" } }), /Revisa/); // exige el tipo
@@ -120,12 +123,14 @@ test("rechazo del lote: con anulación reinicia con WF nuevo; sin anulación pid
 test("rol combinado: administración y revisión", () => {
   const manuel = { correo: "magomez@sed.gov.co", nombre: "Manuel", rol: "admin_revisor" };
   assert.deepEqual(accionesDisponibles(null, manuel), ["REGISTRAR_WF"]);
-  assert.ok(accionesDisponibles({ estado: "WF_APROBADO", director: director.correo, ordenador: subsec.correo }, manuel).includes("REGISTRAR_LOTE"));
-  assert.deepEqual(accionesDisponibles({ estado: "WF_CARGADO", director: director.correo, ordenador: subsec.correo }, manuel), []);
+  assert.ok(accionesDisponibles({ estado: "WF_APROBADO", director: director.correo, ordenador: subsec.correo, revisor: manuel.correo }, manuel).includes("REGISTRAR_LOTE"));
+  // Los trámites de otros revisores no los registra Manuel (los puede reasignar)
+  assert.deepEqual(accionesDisponibles({ estado: "WF_APROBADO", director: director.correo, ordenador: subsec.correo, revisor: revisor.correo }, manuel), []);
+  assert.deepEqual(accionesDisponibles({ estado: "WF_CARGADO", director: director.correo, ordenador: subsec.correo, revisor: revisor.correo }, manuel), []);
 });
 
 test("no se rechaza en etapas que no son de firma", () => {
-  const t = { estado: "WF_APROBADO", director: director.correo, ordenador: subsec.correo };
+  const t = { estado: "WF_APROBADO", director: director.correo, ordenador: subsec.correo, revisor: revisor.correo };
   assert.ok(!accionesDisponibles(t, revisor).includes("RECHAZAR"));
 });
 

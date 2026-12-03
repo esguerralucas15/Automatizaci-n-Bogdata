@@ -5,6 +5,7 @@ import Notificacion from "../models/Notificacion.js";
 import Configuracion from "../models/Configuracion.js";
 import { ACCIONES, ESTADOS, CAMPOS_SISTEMA, ErrorFlujo, accionesDisponibles, etiquetaAccion, quienEspera } from "../services/flujo.js";
 import { registrarAccion } from "../services/registrarAccion.js";
+import { tieneRol } from "../models/roles.js";
 import { despacharDeEvento } from "../services/correo/despachador.js";
 import { valorLegible } from "../services/correo/plantillas.js";
 import { ahora, partesBogota } from "../services/tiempo.js";
@@ -29,6 +30,15 @@ async function personas() {
   };
 }
 
+// Trámites que puede ver cada persona: la administración, todos; los demás, solo aquellos
+// en los que están asignados (revisor que lo creó, responsable de presupuesto u ordenador)
+export function filtroPropio(u) {
+  if (tieneRol(u, "admin")) return {};
+  const campo = { revisor: "revisor", director: "director", subsecretario: "ordenador" }[u.rol];
+  return campo ? { [campo]: u.correo } : { _id: null };
+}
+export const puedeVer = (tramite, u) => tieneRol(u, "admin") || [tramite.revisor, tramite.director, tramite.ordenador].includes(u.correo);
+
 // Agrega a cada trámite quién debe actuar y cuánto lleva esperando
 export async function conEspera(tramites) {
   const { nombres } = await personas();
@@ -39,7 +49,7 @@ export async function conEspera(tramites) {
     const horas = (instante - new Date(t.ultimoEventoEn).getTime()) / 3600000;
     return {
       ...t,
-      esperaDe: campo === "revisor" ? "Equipo revisor" : campo ? nombres[t[campo]] ?? t[campo] : null,
+      esperaDe: campo ? nombres[t[campo]] ?? t[campo] : null,
       // El ordenador firma en BOGDATA y el revisor registra la hora
       firmaEnBogdata: ESTADOS[t.estado]?.esperaA === "ordenador",
       horasEspera: horas,
@@ -64,7 +74,7 @@ async function enviarAhora(evento) {
 export async function lista(req, res) {
   const estado = ESTADOS[req.query.estado] || req.query.estado === "activos" ? req.query.estado : "activos";
   const q = String(req.query.q ?? "").trim().slice(0, 40);
-  const filtro = estado === "activos" ? { estado: { $nin: FINALES } } : { estado };
+  const filtro = { ...(estado === "activos" ? { estado: { $nin: FINALES } } : { estado }), ...filtroPropio(req.session.usuario) };
   if (q) {
     const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
     filtro.$or = [{ _id: re }, { wfActual: re }, { wfAnteriores: re }, { lote: re }, { documentosContables: re }, { segmento: re }];
@@ -122,6 +132,7 @@ export async function crear(req, res) {
 async function verDetalle(req, res, { errores = {}, valores = {}, accionConError = null, mensaje = null, status = 200 } = {}) {
   const tramite = await Tramite.findById(req.params.id).lean();
   if (!tramite) return res.status(404).render("errores/404", { titulo: "Trámite no encontrado" });
+  if (!puedeVer(tramite, req.session.usuario)) return res.status(403).render("errores/403", { titulo: "Sin acceso" });
 
   const [eventos, notificaciones, p] = await Promise.all([
     Evento.find({ tramite: tramite._id }).sort({ secuencia: 1 }).lean(),

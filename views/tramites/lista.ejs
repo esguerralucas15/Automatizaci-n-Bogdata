@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h2 class="encabezado__titulo">Trámites</h2>
-    <p class="encabezado__info">Todos los trámites registrados en la bitácora</p>
+    <p class="encabezado__info"><%= tieneRol(usuario, 'admin') ? 'Todos los trámites registrados en la bitácora' : 'Los trámites en los que participas' %></p>
   </div>
   <% if (tieneRol(usuario, 'revisor')) { %><a href="/tramites/nuevo" class="btn btn--primario btn--mediano">Nuevo trámite</a><% } %>
 </div>

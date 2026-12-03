@@ -2,7 +2,7 @@
 import Usuario from "../models/Usuario.js";
 import Tramite from "../models/Tramite.js";
 import Evento from "../models/Evento.js";
-import { ROLES, NOMBRE_ROL } from "../models/roles.js";
+import { ROLES, NOMBRE_ROL, rolesCon } from "../models/roles.js";
 import { ErrorFlujo, etiquetaAccion } from "../services/flujo.js";
 import { crearUsuario, actualizarUsuario, cambiarEstado, reasignarTramites, CAMPO_DE_ROL } from "../services/usuarios.js";
 import { despacharDeEvento } from "../services/correo/despachador.js";
@@ -41,7 +41,9 @@ async function verFicha(req, res, { valores = null, errores = {}, mensaje = null
   const campo = CAMPO_DE_ROL[u.rol];
   const [asignados, reemplazos, actividad] = await Promise.all([
     campo ? Tramite.find({ [campo]: correo, estado: { $nin: FINALES } }).sort({ ultimoEventoEn: 1 }).lean() : [],
-    campo ? Usuario.find({ rol: u.rol, activo: true, _id: { $ne: correo } }).sort({ nombre: 1 }).lean() : [],
+    campo
+      ? Usuario.find({ rol: campo === "revisor" ? { $in: rolesCon("revisor") } : u.rol, activo: true, _id: { $ne: correo } }).sort({ nombre: 1 }).lean()
+      : [],
     Evento.find({
       $or: [{ "datos._id": correo }, { "datos.correo": correo }, { "datos.de": correo }, { "datos.a": correo }, { "usuario.correo": correo }],
     }).sort({ secuencia: -1 }).limit(30).lean(),

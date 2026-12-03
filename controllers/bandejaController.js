@@ -1,7 +1,7 @@
 import Tramite from "../models/Tramite.js";
 import { tieneRol } from "../models/roles.js";
 import { ESTADOS, ESPERAN_ORDENADOR, esResponsable } from "../services/flujo.js";
-import { conEspera, esperaDe } from "./tramiteController.js";
+import { conEspera, esperaDe, filtroPropio } from "./tramiteController.js";
 
 // Estados en los que puede actuar cada rol
 const ESTADOS_POR_ROL = Object.entries(ESTADOS).reduce((acc, [estado, e]) => {
@@ -18,6 +18,8 @@ export async function bandeja(req, res) {
   const filtro = { estado: { $in: estados } };
   if (u.rol === "director") filtro.director = u.correo;
   if (u.rol === "subsecretario") filtro.ordenador = u.correo;
+  // Revisores (también quien es administración y revisor): solo los trámites que creó
+  if (tieneRol(u, "revisor")) filtro.revisor = u.correo;
 
   const esOrdenador = u.rol === "subsecretario";
   // El ordenador del gasto no registra pasos: su bandeja muestra lo que espera su firma en BOGDATA
@@ -27,15 +29,15 @@ export async function bandeja(req, res) {
   const pendientes = await conEspera(esOrdenador ? candidatos : candidatos.filter((t) => esResponsable(t, u)));
 
   // Firmantes (presupuesto y ordenador): todos sus trámites en curso, para seguir el proceso
-  const campoFirmante = { director: "director", subsecretario: "ordenador" }[u.rol];
+  const campoFirmante = { director: "director", subsecretario: "ordenador", revisor: "revisor", admin_revisor: "revisor" }[u.rol];
   const enCursoLista = campoFirmante
     ? await conEspera(await Tramite.find({ [campoFirmante]: u.correo, estado: { $nin: ["LIBERADO", "ANULADO"] } }).sort({ ultimoEventoEn: -1 }).limit(100).lean())
     : null;
 
   const enCurso = await Tramite.countDocuments({
     estado: { $nin: ["LIBERADO", "ANULADO"] },
-    ...(u.rol === "director" && { director: u.correo }),
-    ...(u.rol === "subsecretario" && { ordenador: u.correo }),
+    ...filtroPropio(u),
+    ...(tieneRol(u, "revisor") && { revisor: u.correo }),
   });
 
   res.render("bandeja/bandeja", {

@@ -55,10 +55,10 @@ export async function enviarRecordatorios(instante = ahora(), conf = RECORDATORI
 
     const personas = await Usuario.find({ _id: { $in: [t.revisor, t.ordenador] } }, { nombre: 1, activo: 1 }).lean();
     const revisor = personas.find((p) => p._id === t.revisor && p.activo);
-    // Si quien creó el trámite ya no está activo, el recordatorio va a todo el equipo revisor
+    // Si quien creó el trámite ya no está activo, va a la administración para que lo reasigne
     const para = revisor
       ? [revisor._id]
-      : (await Usuario.find({ rol: { $in: rolesCon("revisor") }, activo: true }, { _id: 1 }).lean()).map((u) => u._id);
+      : (await Usuario.find({ rol: { $in: rolesCon("admin") }, activo: true }, { _id: 1 }).lean()).map((u) => u._id);
     if (!para.length) continue;
 
     const { asunto, cuerpoHtml } = armarRecordatorio({

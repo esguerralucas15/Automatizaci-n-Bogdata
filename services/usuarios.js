@@ -6,7 +6,7 @@ import Usuario from "../models/Usuario.js";
 import Tramite from "../models/Tramite.js";
 import Notificacion from "../models/Notificacion.js";
 import { ROLES, NOMBRE_ROL, CORREO, tieneRol, rolesCon } from "../models/roles.js";
-import { ErrorFlujo, quienEspera } from "./flujo.js";
+import { ErrorFlujo, ESTADOS, quienEspera } from "./flujo.js";
 import Configuracion from "../models/Configuracion.js";
 import { apoyosDelOrdenador } from "./copias.js";
 import { insertarEvento } from "./bitacora.js";
@@ -15,7 +15,11 @@ import { horaTexto } from "./registrarAccion.js";
 
 const FINALES = ["LIBERADO", "ANULADO"];
 // Rol del usuario -> campo del trámite donde queda asignado como firmante
-export const CAMPO_DE_ROL = { director: "director", subsecretario: "ordenador" };
+export const CAMPO_DE_ROL = { director: "director", subsecretario: "ordenador", revisor: "revisor", admin_revisor: "revisor" };
+// ¿Puede esta persona recibir los trámites de alguien con ese rol? (revisores: cualquiera con
+// permiso de revisor; firmantes: el mismo rol)
+export const puedeReemplazar = (rolActual, nuevo) =>
+  CAMPO_DE_ROL[rolActual] === "revisor" ? tieneRol(nuevo, "revisor") : nuevo.rol === rolActual;
 
 const texto = (v, max = 200) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
 
@@ -63,7 +67,7 @@ export function validarCambioSensible({ actual, rolNuevo, activoNuevo, autor, ad
   if (pierdeAdmin && adminsActivos <= 1) {
     throw new ErrorFlujo("Debe quedar al menos una persona activa con rol de administración.");
   }
-  const dejaDeFirmar = CAMPO_DE_ROL[actual.rol] && (rolNuevo !== actual.rol || !activoNuevo);
+  const dejaDeFirmar = CAMPO_DE_ROL[actual.rol] && (CAMPO_DE_ROL[rolNuevo] !== CAMPO_DE_ROL[actual.rol] || !activoNuevo);
   if (dejaDeFirmar && asignados > 0) {
     throw new ErrorFlujo(
       `${actual.nombre} tiene ${asignados} ${asignados === 1 ? "trámite en curso asignado" : "trámites en curso asignados"} como ${NOMBRE_ROL[actual.rol].toLowerCase()}. ` +
@@ -159,15 +163,19 @@ export async function reasignarTramites({ correo, reemplazo, motivo = "", autor,
     ]);
     if (!actual) throw new ErrorFlujo("El usuario no existe");
     const campo = CAMPO_DE_ROL[actual.rol];
-    if (!campo) throw new ErrorFlujo("Solo se reasignan trámites de responsables de presupuesto u ordenadores del gasto");
-    if (!nuevo || !nuevo.activo || nuevo.rol !== actual.rol || nuevo._id === actual._id) {
-      throw new ErrorFlujo("Revisa los datos marcados", { reemplazo: `Elige otra persona activa con rol ${NOMBRE_ROL[actual.rol].toLowerCase()}` });
+    if (!campo) throw new ErrorFlujo("Solo se reasignan trámites de revisores, responsables de presupuesto u ordenadores del gasto");
+    if (!nuevo || !nuevo.activo || !puedeReemplazar(actual.rol, nuevo) || nuevo._id === actual._id) {
+      const rolTexto = campo === "revisor" ? "revisor(a)" : NOMBRE_ROL[actual.rol].toLowerCase();
+      throw new ErrorFlujo("Revisa los datos marcados", { reemplazo: `Elige otra persona activa con rol ${rolTexto}` });
     }
 
     const tramites = await Tramite.find({ [campo]: correo, estado: { $nin: FINALES } }).session(session).lean();
     const conCorreo = [];
     for (const t of tramites) {
+      // El turno es de quien sale (tiempo desde ahora para la persona nueva)
       const esperaba = quienEspera(t.estado) === campo;
+      // Le toca registrar algo (el revisor también registra la firma del ordenador): se le avisa
+      const leToca = esperaba || ESTADOS[t.estado].responsable === campo;
       const evento = await insertarEvento(
         {
           tramite: t._id, accion: "TRAMITE_REASIGNADO", estadoAnterior: t.estado, estadoNuevo: t.estado, usuario: autor,
@@ -183,7 +191,7 @@ export async function reasignarTramites({ correo, reemplazo, motivo = "", autor,
         { new: true, session }
       ).lean();
       if (!actualizado) throw new ErrorFlujo(`El trámite ${t._id} cambió mientras se reasignaba. Intenta de nuevo.`);
-      if (esperaba) {
+      if (leToca) {
         const { asunto, cuerpoHtml } = armarCorreo({
           tramite: actualizado,
           evento: { ...evento.toObject(), datos: {} },
