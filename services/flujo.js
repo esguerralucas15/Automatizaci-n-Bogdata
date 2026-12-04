@@ -128,7 +128,8 @@ export const ACCIONES = {
     campos: {
       avisoEmbargos: { tipo: "booleano", requerido: true, etiqueta: "¿Llegó aviso de embargos?" },
     },
-    notificar: ["admin"],
+    // Solo a quien es administración y revisor (Manuel); si no hay nadie con ese rol, a la administración
+    notificar: ["adminRevisor"],
   },
   RECHAZAR: {
     etiqueta: "Registrar rechazo del WF",

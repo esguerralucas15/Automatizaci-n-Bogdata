@@ -70,3 +70,13 @@ test("firma del lote por el ordenador: aviso solo al administrador y revisor, no
   const sinRol = resolverDestinatarios(claves, tramite, { admins: ["farid@p.gov.co"], adminRevisores: [] });
   assert.deepEqual(sinRol.para, ["andrea@p.gov.co", "farid@p.gov.co"]);
 });
+
+test("liberación: el aviso va solo al administrador y revisor (Manuel), no a toda la administración", async () => {
+  const { destinatariosDe } = await import("../services/flujo.js");
+  const { resolverDestinatarios } = await import("../services/destinatarios.js");
+  const claves = destinatariosDe("REGISTRAR_LIBERACION", "LOTE_FIRMADO");
+  assert.deepEqual(claves, ["adminRevisor"]);
+  const tramite = { revisor: "gina@sed.gov.co", director: "dir@sed.gov.co", ordenador: "sub@sed.gov.co" };
+  const r = resolverDestinatarios(claves, tramite, { admins: ["farid@sed.gov.co", "lucas@sed.gov.co", "manuel@sed.gov.co"], adminRevisores: ["manuel@sed.gov.co"], autor: "gina@sed.gov.co" });
+  assert.deepEqual(r.para, ["manuel@sed.gov.co"]);
+});
