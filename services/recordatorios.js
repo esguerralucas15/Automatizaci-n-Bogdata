@@ -1,4 +1,5 @@
-// Recordatorio al revisor mientras el trámite espera la firma del ordenador del gasto.
+// Recordatorio al revisor mientras sus trámites esperan la firma del ordenador del gasto.
+// Va UN correo por revisor con la lista de todos sus trámites pendientes (no uno por trámite).
 // El ordenador firma en BOGDATA sin entrar a la bitácora, así que el revisor debe revisar
 // en BOGDATA si ya firmó y registrar la hora de la firma. Cada RECORDATORIO.cadaHoras
 // (2 h por defecto), en horario laboral, le llega un correo hasta que la registre.
@@ -33,47 +34,72 @@ export function tocaRecordatorio(tramite, instante, conf = RECORDATORIO) {
   return ultimo <= limite;
 }
 
-// Envía los recordatorios que tocan. Devuelve cuántos dejó en cola.
-export async function enviarRecordatorios(instante = ahora(), conf = RECORDATORIO) {
-  if (!enHorario(instante, conf)) return 0;
-  const limite = new Date(instante.getTime() - conf.cadaHoras * 3_600_000);
-  const candidatos = await Tramite.find({
-    estado: { $in: ESPERAN_ORDENADOR },
-    ultimoEventoEn: { $lte: limite },
-    $or: [{ recordatorioEn: null }, { recordatorioEn: { $lte: limite } }],
-  }).lean();
-
-  let n = 0;
-  for (const t of candidatos) {
-    // Se marca primero y con condición: si el trámite avanzó o ya se envió, no se repite
-    const marcado = await Tramite.findOneAndUpdate(
-      { _id: t._id, estado: t.estado, ultimoEventoEn: t.ultimoEventoEn, recordatorioEn: t.recordatorioEn ?? null },
-      { $set: { recordatorioEn: instante }, $inc: { recordatorios: 1 } },
-      { new: true, timestamps: false }
-    ).lean();
-    if (!marcado) continue;
-
-    const personas = await Usuario.find({ _id: { $in: [t.revisor, t.ordenador] } }, { nombre: 1, activo: 1 }).lean();
-    const revisor = personas.find((p) => p._id === t.revisor && p.activo);
-    // Si quien creó el trámite ya no está activo, va a la administración para que lo reasigne
-    const para = revisor
-      ? [revisor._id]
-      : (await Usuario.find({ rol: { $in: rolesCon("admin") }, activo: true }, { _id: 1 }).lean()).map((u) => u._id);
-    if (!para.length) continue;
-
-    const { asunto, cuerpoHtml } = armarRecordatorio({
-      tramite: marcado,
-      nombreOrdenador: personas.find((p) => p._id === t.ordenador)?.nombre,
-      desdeTexto: duracionTexto((instante.getTime() - new Date(t.ultimoEventoEn).getTime()) / 60_000),
-      cadaHoras: conf.cadaHoras,
-    });
-    const notificacion = await Notificacion.create({ tipo: "recordatorio", tramite: t._id, para, cc: [], asunto, cuerpoHtml });
-    n++;
-    if (correoActivo()) {
-      await despachar(notificacion._id).catch((err) => console.error(`Recordatorio ${t._id}:`, err.message));
-    }
+// Agrupa por revisor: a cada revisor con al menos un trámite al que le toca recordatorio le
+// llega UN correo con TODOS sus trámites que esperan la firma del ordenador (sin datos de base).
+// tramites: los que esperan al ordenador · Devuelve [{ revisor, tramites }]
+export function agruparPorRevisor(tramites, instante, conf = RECORDATORIO) {
+  const porRevisor = new Map();
+  for (const t of tramites) {
+    if (!ESPERAN_ORDENADOR.includes(t.estado)) continue;
+    if (!porRevisor.has(t.revisor)) porRevisor.set(t.revisor, []);
+    porRevisor.get(t.revisor).push(t);
   }
-  return n;
+  return [...porRevisor.entries()]
+    .filter(([, lista]) => lista.some((t) => tocaRecordatorio(t, instante, conf)))
+    .map(([revisor, lista]) => ({ revisor, tramites: lista.sort((a, b) => new Date(a.ultimoEventoEn) - new Date(b.ultimoEventoEn)) }));
+}
+
+// Envía los recordatorios que tocan. Devuelve cuántos correos dejó en cola.
+let ocupado = false;
+export async function enviarRecordatorios(instante = ahora(), conf = RECORDATORIO) {
+  if (!enHorario(instante, conf) || ocupado) return 0;
+  ocupado = true;
+  try {
+    const esperando = await Tramite.find({ estado: { $in: ESPERAN_ORDENADOR } }).lean();
+    const grupos = agruparPorRevisor(esperando, instante, conf);
+    if (!grupos.length) return 0;
+
+    const correos = [...new Set(grupos.flatMap((g) => [g.revisor, ...g.tramites.map((t) => t.ordenador)]))];
+    const personas = await Usuario.find({ _id: { $in: correos } }, { nombre: 1, activo: 1 }).lean();
+    const nombre = (c) => personas.find((p) => p._id === c)?.nombre;
+    const admins = (await Usuario.find({ rol: { $in: rolesCon("admin") }, activo: true }, { _id: 1 }).lean()).map((u) => u._id);
+
+    let n = 0;
+    for (const { revisor, tramites } of grupos) {
+      // Se marcan todos sus trámites pendientes con esta hora: el siguiente correo a este
+      // revisor sale dentro de cadaHoras (no uno por cada trámite que se va venciendo).
+      // Solo los que siguen esperando al ordenador (si alguno avanzó entre tanto, no cuenta)
+      const marcados = await Tramite.updateMany(
+        { _id: { $in: tramites.map((t) => t._id) }, estado: { $in: ESPERAN_ORDENADOR } },
+        { $set: { recordatorioEn: instante }, $inc: { recordatorios: 1 } },
+        { timestamps: false }
+      );
+      if (!marcados.modifiedCount) continue;
+
+      // Si quien creó los trámites ya no está activo, va a la administración para que los reasigne
+      const activo = personas.some((p) => p._id === revisor && p.activo);
+      const para = activo ? [revisor] : admins;
+      if (!para.length) continue;
+
+      const { asunto, cuerpoHtml } = armarRecordatorio({
+        nombreRevisor: activo ? nombre(revisor) : "",
+        tramites: tramites.map((t) => ({
+          ...t,
+          nombreOrdenador: nombre(t.ordenador),
+          desdeTexto: duracionTexto((instante.getTime() - new Date(t.ultimoEventoEn).getTime()) / 60_000),
+        })),
+        cadaHoras: conf.cadaHoras,
+      });
+      const notificacion = await Notificacion.create({ tipo: "recordatorio", tramite: null, para, cc: [], asunto, cuerpoHtml });
+      n++;
+      if (correoActivo()) {
+        await despachar(notificacion._id).catch((err) => console.error(`Recordatorio a ${revisor}:`, err.message));
+      }
+    }
+    return n;
+  } finally {
+    ocupado = false;
+  }
 }
 
 let temporizador = null;

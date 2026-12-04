@@ -75,36 +75,45 @@ export function armarCorreo({ tramite, evento, horaTexto, nombres = {}, paraRevi
   return { asunto, cuerpoHtml: envoltura({ titulo: tituloTexto, filas, texto: textoSiguiente, enlace, ...(paraRevisor ? { boton: "Ver el trámite" } : {}) }) };
 }
 
-// Recordatorio al revisor: revisar en BOGDATA si el ordenador del gasto ya firmó
-// tramite: con estado en espera del ordenador · nombreOrdenador · desdeTexto: "3 h" · cadaHoras
-export function armarRecordatorio({ tramite, nombreOrdenador, desdeTexto, cadaHoras }) {
-  const parte = tramite.estado === "LOTE_FIRMADO_PRESUPUESTO" ? "el lote" : "el WF";
-  const tituloTexto = `Recordatorio: revisa si el ordenador del gasto ya firmó ${parte}`;
-  const asunto = `[Bitácora de Pagos] ${tramite._id} · WF ${tramite.wfActual} – ${tituloTexto}`;
-  const enlace = `${URL_APP}/tramites/${encodeURIComponent(tramite._id)}`;
-  const filas = [
-    ["Trámite", tramite._id],
-    ["N.° de WF", tramite.wfActual],
-    ["Lote", tramite.lote || "—"],
-    ["N.° de plano", tramite.segmento || "—"],
-    ["Ordenador del gasto", nombreOrdenador || tramite.ordenador],
-    ["Esperando su firma desde hace", desdeTexto],
-  ];
-  const texto = `Revisa en BOGDATA si ya firmó. Si ya lo hizo, registra en la bitácora la <strong>hora de la firma</strong> que aparece en BOGDATA. Este recordatorio se repite cada ${escapar(cadaHoras)} h en horario laboral hasta que la firma quede registrada.`;
-  return { asunto, cuerpoHtml: envoltura({ titulo: tituloTexto, filas, texto, enlace, boton: "Registrar la firma" }) };
+// Recordatorio al revisor: UN correo con todos sus trámites que esperan la firma del ordenador
+// del gasto en BOGDATA (no uno por trámite: así no se llena la bandeja ni se gasta el cupo diario).
+// tramites: [{ _id, wfActual, lote, estado, nombreOrdenador, desdeTexto }] · cadaHoras
+export function armarRecordatorio({ nombreRevisor = "", tramites, cadaHoras }) {
+  const n = tramites.length;
+  const tituloTexto =
+    n === 1
+      ? "Recordatorio: 1 trámite espera la firma del ordenador del gasto"
+      : `Recordatorio: ${n} trámites esperan la firma del ordenador del gasto`;
+  const asunto = `[Bitácora de Pagos] ${tituloTexto}`;
+  const celda = "padding:6px 8px;border-bottom:1px solid #e2e2e2";
+  const cab = `${celda};color:#6b6b6b;text-align:left;font-weight:normal`;
+  const filasHtml = tramites
+    .map((t) => {
+      const enlace = `${URL_APP}/tramites/${encodeURIComponent(t._id)}`;
+      const parte = t.estado === "LOTE_FIRMADO_PRESUPUESTO" ? `Lote ${t.lote ?? ""}`.trim() : "WF";
+      return `<tr><td style="${celda};white-space:nowrap"><a href="${escapar(enlace)}" style="color:#bb2d33;font-weight:bold">${escapar(t._id)}</a></td><td style="${celda}">${escapar(t.wfActual)}</td><td style="${celda};white-space:nowrap">${escapar(parte)}</td><td style="${celda}">${escapar(t.nombreOrdenador || t.ordenador || "—")}</td><td style="${celda}">${escapar(t.desdeTexto)}</td></tr>`;
+    })
+    .join("\n");
+  const tablaHtml = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;border-collapse:collapse">
+<tr><th style="${cab}">Trámite</th><th style="${cab}">WF</th><th style="${cab}">Firma de</th><th style="${cab}">Ordenador del gasto</th><th style="${cab}">Esperando hace</th></tr>
+${filasHtml}
+</table>`;
+  const saludo = nombreRevisor ? `${escapar(nombreRevisor)}, revisa` : "Revisa";
+  const texto = `${saludo} en BOGDATA si ya firmaron. En cada uno que ya esté firmado, registra en la bitácora la <strong>hora de la firma</strong> que aparece en BOGDATA. Este recordatorio llega cada ${escapar(cadaHoras)} h en horario laboral mientras tengas firmas pendientes por registrar.`;
+  return { asunto, cuerpoHtml: envoltura({ titulo: tituloTexto, tablaHtml, texto, enlace: `${URL_APP}/bandeja`, boton: "Ver mi bandeja" }) };
 }
 
 // Marco común de los correos
-function envoltura({ titulo: tituloTexto, filas, texto, enlace, boton = "Ver el trámite" }) {
+function envoltura({ titulo: tituloTexto, filas = [], tablaHtml = null, texto, enlace, boton = "Ver el trámite" }) {
   return `<!doctype html><html lang="es"><body style="margin:0;background:#e2e2e2;font-family:Arial,sans-serif;color:#000">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:16px;overflow:hidden">
 <tr><td style="background:#bb2d33;color:#fff;padding:18px 24px;font-size:20px;font-weight:bold">Bitácora de Trámites de Pago</td></tr>
 <tr><td style="padding:24px">
 <p style="margin:0 0 16px;font-size:18px;font-weight:bold">${escapar(tituloTexto)}</p>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;border-collapse:collapse">
+${tablaHtml ?? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;border-collapse:collapse">
 ${filas.map(([k, v]) => `<tr><td style="padding:6px 8px;border-bottom:1px solid #e2e2e2;color:#6b6b6b;width:42%">${escapar(k)}</td><td style="padding:6px 8px;border-bottom:1px solid #e2e2e2">${escapar(v)}</td></tr>`).join("\n")}
-</table>
+</table>`}
 ${texto ? `<p style="margin:20px 0 0;font-size:14px">${texto}</p>` : ""}
 <p style="margin:24px 0 0;text-align:center"><a href="${escapar(enlace)}" style="display:inline-block;background:#bb2d33;color:#fff;text-decoration:none;font-weight:bold;padding:12px 28px;border-radius:999px">${escapar(boton)}</a></p>
 </td></tr>
