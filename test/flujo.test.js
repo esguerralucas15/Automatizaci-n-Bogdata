@@ -169,3 +169,14 @@ test("aDinero entiende el formato colombiano", () => {
 test("el registro del WF ya no pide valor total", () => {
   assert.ok(!("valorTotal" in validarDatos("REGISTRAR_WF", { ...datosWF, valorTotal: "999" })));
 });
+
+test("paso 4: con el WF aprobado el revisor puede generar el lote o anular el trámite", () => {
+  const t = { estado: "WF_APROBADO", director: director.correo, ordenador: subsec.correo, revisor: revisor.correo };
+  assert.deepEqual(accionesDisponibles(t, revisor).sort(), ["ANULAR", "REGISTRAR_LOTE"]);
+  assert.throws(() => aplicarAccion({ tramite: t, accion: "ANULAR", usuario: revisor, datos: {} }), /Revisa/); // exige el motivo
+  const r = aplicarAccion({ tramite: t, accion: "ANULAR", usuario: revisor, datos: { motivo: "Se anuló el lanzamiento en BOGDATA" } });
+  assert.equal(r.estadoNuevo, "ANULADO");
+  assert.equal(ESTADOS.ANULADO.final, true); // ahí termina: no queda en proceso
+  assert.deepEqual(accionesDisponibles({ ...t, estado: "ANULADO" }, revisor), []);
+  assert.deepEqual(accionesDisponibles(t, otroRevisor), []); // solo el revisor del trámite
+});

@@ -171,7 +171,8 @@ export const ACCIONES = {
   },
   ANULAR: {
     etiqueta: "Anular trámite",
-    desde: ["DEVUELTO", "LOTE_DEVUELTO"],
+    // También con el WF ya aprobado, antes de generar el lote (se anula el lanzamiento en BOGDATA)
+    desde: ["DEVUELTO", "LOTE_DEVUELTO", "WF_APROBADO"],
     a: "ANULADO",
     campos: {
       motivo: { tipo: "texto", requerido: true, etiqueta: "Motivo de la anulación" },
